@@ -19,6 +19,8 @@ Intelligent meta-tool for retrieving market data including prices, news, and ins
 
 - Current stock price snapshots (price, market cap, volume, 52-week high/low)
 - Historical stock prices over date ranges
+- A-share (China Shanghai/Shenzhen) current and historical prices
+- A-share/HK historical valuation series (PE/PB/PS/market cap)
 - Available stock ticker lookup
 - Current cryptocurrency price snapshots
 - Historical cryptocurrency prices over date ranges
@@ -41,7 +43,7 @@ Intelligent meta-tool for retrieving market data including prices, news, and ins
 ## Usage Notes
 
 - Call ONCE with the complete natural language query - the tool handles complexity internally
-- Handles ticker resolution automatically (Apple -> AAPL, Bitcoin -> BTC)
+- Handles ticker resolution automatically (Apple -> AAPL, Bitcoin -> BTC, 贵州茅台/茅台 -> 600519.SH, 平安银行 -> 000001.SZ, 腾讯/Tencent -> HK00700)
 - Handles date inference (e.g., "last month", "past year", "YTD")
 - For "what ticker is X?" queries, this tool can look up available tickers
 - Returns structured JSON data with source URLs for verification
@@ -54,6 +56,8 @@ function formatSubToolName(name: string): string {
 
 // Import market data tools directly (avoid circular deps with index.ts)
 import { getStockPrice, getStockPrices, getStockTickers } from './stock-price.js';
+import { getChinaStockPrice, getChinaStockPrices } from './china-stock.js';
+import { getChinaValuationHistory } from './china-financials.js';
 import { getCryptoPriceSnapshot, getCryptoPrices, getCryptoTickers } from './crypto.js';
 import { getCompanyNews } from './news.js';
 import { getInsiderTrades } from './insider_trades.js';
@@ -64,6 +68,10 @@ const MARKET_DATA_TOOLS: StructuredToolInterface[] = [
   getStockPrice,
   getStockPrices,
   getStockTickers,
+  // China A-shares
+  getChinaStockPrice,
+  getChinaStockPrices,
+  getChinaValuationHistory,
   // Crypto Prices
   getCryptoPriceSnapshot,
   getCryptoPrices,
@@ -89,6 +97,10 @@ Given a user's natural language query about market data, call the appropriate to
    - Apple → AAPL, Tesla → TSLA, Microsoft → MSFT, Amazon → AMZN
    - Google/Alphabet → GOOGL, Meta/Facebook → META, Nvidia → NVDA
    - Bitcoin → BTC, Ethereum → ETH, Solana → SOL
+   - A-shares: 贵州茅台/茅台 → 600519.SH, 平安银行 → 000001.SZ
+   - Hong Kong stocks: 腾讯/Tencent → HK00700, Alibaba HK → HK09988
+   - Preserve explicit A-share tickers such as 600519, SH600519, 600519.SH, 000001.SZ
+   - Preserve explicit HK tickers such as HK00700, 00700, 0700.HK
 
 2. **Date Inference**: Use schema-supported filters for date ranges:
    - "last month" → start_date 1 month ago, end_date today
@@ -99,6 +111,9 @@ Given a user's natural language query about market data, call the appropriate to
 3. **Tool Selection**:
    - For a current stock quote/snapshot (price, market cap, volume) → get_stock_price
    - For historical stock prices over a date range → get_stock_prices
+   - For current A-share quotes (沪深/A股/China A-share, SH/SZ tickers) → get_china_stock_price
+   - For historical A-share K-line prices over a date range → get_china_stock_prices
+   - For A/H historical valuation series (PE/PB/PS/market cap) → get_china_valuation_history
    - For "what stocks are available" or ticker lookup → get_stock_tickers
    - For a current crypto price/snapshot → get_crypto_price_snapshot
    - For historical crypto prices over a date range → get_crypto_prices
@@ -131,6 +146,8 @@ export function createGetMarketData(model: string): DynamicStructuredTool {
     name: 'get_market_data',
     description: `Intelligent meta-tool for retrieving market data including prices, news, and insider activity. Takes a natural language query and automatically routes to appropriate market data tools. Use for:
 - Current and historical stock prices
+- Current and historical China A-share prices (Shanghai/Shenzhen)
+- China A-share and Hong Kong valuation history (PE/PB/PS/market cap)
 - Current and historical cryptocurrency prices
 - Stock and crypto ticker lookup
 - Company news and recent headlines

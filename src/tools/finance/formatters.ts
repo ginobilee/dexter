@@ -37,6 +37,13 @@ function fmtPrice(n: unknown): string {
   return `$${num.toFixed(2)}`;
 }
 
+function fmtCny(n: unknown): string {
+  if (n === null || n === undefined) return '—';
+  const num = Number(n);
+  if (isNaN(num)) return '—';
+  return `¥${num.toFixed(2)}`;
+}
+
 function fmtDate(d: unknown): string {
   if (!d) return '—';
   const str = String(d);
@@ -164,6 +171,135 @@ export function formatStockPrices(data: unknown): string {
   return lines.join('\n');
 }
 
+export function formatChinaStockPrice(data: unknown): string {
+  const d = (data && typeof data === 'object') ? data as Rec : {};
+  const ticker = (d.ticker as string)?.toUpperCase() ?? '';
+  const name = d.name ? `${d.name} ` : '';
+  const parts = [
+    `${name}${ticker}: ${fmtCny(d.close ?? d.price)} (H: ${fmtCny(d.high)} L: ${fmtCny(d.low)})`,
+    `Change: ${d.change_percent ?? '—'}%`,
+    `Vol: ${fmtNum(d.volume)}`,
+    `Turnover: ${fmtNum(d.turnover)}`,
+    `Market Cap: ${fmtNum(d.market_cap)}`,
+    `P/E TTM: ${d.pe_ttm ?? '—'}`,
+    `P/B: ${d.pb ?? '—'}`,
+  ];
+  return parts.join(' | ');
+}
+
+export function formatChinaStockPrices(data: unknown): string {
+  const items = Array.isArray(data) ? data : [];
+  if (items.length === 0) return 'No A-share price history available.';
+  const lines = ['A-share Price History', ''];
+  lines.push('| Date | Open | Close | Change % | Volume | Turnover |');
+  lines.push('|------|------|-------|----------|--------|----------|');
+  for (const row of items.slice(0, 20) as Rec[]) {
+    lines.push(`| ${row.date ?? '—'} | ${fmtCny(row.open)} | ${fmtCny(row.close)} | ${row.change_percent ?? '—'}% | ${fmtNum(row.volume)} | ${fmtNum(row.turnover)} |`);
+  }
+  if (items.length > 20) lines.push(`... and ${items.length - 20} more rows`);
+  return lines.join('\n');
+}
+
+function unwrapChinaWorkerData(data: unknown): unknown {
+  const rec = (data && typeof data === 'object') ? data as Rec : null;
+  return rec && 'source' in rec && 'data' in rec ? rec.data : data;
+}
+
+export function formatChinaCompanyProfile(data: unknown): string {
+  const d = (unwrapChinaWorkerData(data) && typeof unwrapChinaWorkerData(data) === 'object')
+    ? unwrapChinaWorkerData(data) as Rec
+    : {};
+  const ticker = (d.ticker as string)?.toUpperCase() ?? '';
+  const market = d.market ? ` [${d.market}]` : '';
+  const profile = String(d.profile ?? 'No profile available.');
+  return `${ticker}${market} Company Profile\n\n${profile.slice(0, 4000)}`;
+}
+
+export function formatChinaFinancialStatements(data: unknown): string {
+  const items = Array.isArray(unwrapChinaWorkerData(data)) ? unwrapChinaWorkerData(data) as Rec[] : [];
+  if (items.length === 0) return 'No A/H financial statement data available.';
+  const ticker = (items[0]?.ticker as string)?.toUpperCase() ?? '';
+  const lines = [`${ticker} A/H Financial Statements`, ''];
+  lines.push('Values are reported-period/YTD statement figures, not TTM.');
+  lines.push('');
+  lines.push('| Period | Total Revenue | Net Profit | Assets | Liab | Op CF | FCF | ROE | Debt |');
+  lines.push('|--------|---------------|------------|--------|------|-------|-----|-----|------|');
+  for (const row of items.slice(0, 12)) {
+    const income = (row.income_statement && typeof row.income_statement === 'object') ? row.income_statement as Rec : {};
+    const balance = (row.balance_sheet && typeof row.balance_sheet === 'object') ? row.balance_sheet as Rec : {};
+    const cash = (row.cash_flow_statement && typeof row.cash_flow_statement === 'object') ? row.cash_flow_statement as Rec : {};
+    const derived = (row.derived_metrics && typeof row.derived_metrics === 'object') ? row.derived_metrics as Rec : {};
+    lines.push(`| ${row.report_period ?? '—'} | ${fmtNum(income.revenue)} | ${fmtNum(income.net_profit)} | ${fmtNum(balance.total_assets)} | ${fmtNum(balance.total_liabilities)} | ${fmtNum(cash.operating_cash_flow)} | ${fmtNum(cash.free_cash_flow)} | ${fmtPct(derived.roe)} | ${fmtPct(derived.debt_ratio)} |`);
+  }
+  if (items.length > 12) lines.push(`... and ${items.length - 12} more periods`);
+  return lines.join('\n');
+}
+
+export function formatChinaFinancialMetrics(data: unknown): string {
+  const d = (unwrapChinaWorkerData(data) && typeof unwrapChinaWorkerData(data) === 'object')
+    ? unwrapChinaWorkerData(data) as Rec
+    : {};
+  const records = Array.isArray(d.records) ? d.records as Rec[] : [];
+  if (records.length === 0) return 'No A/H financial metrics available.';
+  const ticker = (records[0]?.ticker as string)?.toUpperCase() ?? '';
+  const lines = [`${ticker} A/H Financial Metrics`, ''];
+  const summary = (d.summary && typeof d.summary === 'object') ? d.summary as Rec : {};
+  if (Object.keys(summary).length > 0) {
+    lines.push(`Summary: Revenue CAGR ${fmtPct(summary.revenue_cagr)} | Net Profit CAGR ${fmtPct(summary.net_profit_cagr)} | EPS CAGR ${fmtPct(summary.eps_cagr)}`);
+    lines.push('');
+  }
+  lines.push('| Period | Revenue | Net Profit | EPS | ROE | Debt | CF Quality | FCF |');
+  lines.push('|--------|---------|------------|-----|-----|------|------------|-----|');
+  for (const row of records.slice(0, 12)) {
+    const derived = (row.derived_metrics && typeof row.derived_metrics === 'object') ? row.derived_metrics as Rec : {};
+    lines.push(`| ${String(row.report_date ?? '—').slice(0, 10)} | ${fmtNum(row.revenue)} | ${fmtNum(row.net_profit)} | ${row.earnings_per_share ?? '—'} | ${fmtPct(derived.roe)} | ${fmtPct(derived.debt_ratio)} | ${fmtPct(derived.cash_flow_quality)} | ${fmtNum(row.free_cash_flow)} |`);
+  }
+  if (records.length > 12) lines.push(`... and ${records.length - 12} more periods`);
+  return lines.join('\n');
+}
+
+export function formatChinaDividends(data: unknown): string {
+  const d = (unwrapChinaWorkerData(data) && typeof unwrapChinaWorkerData(data) === 'object')
+    ? unwrapChinaWorkerData(data) as Rec
+    : {};
+  const ticker = (d.ticker as string)?.toUpperCase() ?? '';
+  const parsed = (d.parsed && typeof d.parsed === 'object') ? d.parsed as Rec : null;
+  const lines = [`${ticker} A/H Dividends`, ''];
+
+  if (parsed && Array.isArray(parsed.columns) && Array.isArray(parsed.data)) {
+    const columns = parsed.columns as unknown[];
+    const rows = parsed.data as unknown[][];
+    lines.push(`Columns: ${columns.map(String).join(', ')}`);
+    for (const row of rows.slice(0, 8)) {
+      lines.push(`- ${row.map((value) => value ?? '—').join(' | ')}`);
+    }
+    if (rows.length > 8) lines.push(`... and ${rows.length - 8} more rows`);
+    return lines.join('\n');
+  }
+
+  const raw = String(d.raw ?? 'No dividend data available.');
+  return `${lines.join('\n')}${raw.slice(0, 4000)}`;
+}
+
+export function formatChinaValuationHistory(data: unknown): string {
+  const d = unwrapChinaWorkerData(data);
+  const payload = (d && typeof d === 'object') ? d as Rec : {};
+  const series = (payload.data && typeof payload.data === 'object') ? payload.data as Rec : payload;
+  const dates = Array.isArray(series.dates) ? series.dates : [];
+  if (dates.length === 0) return 'No A/H valuation history available.';
+  const lines = ['A/H Valuation History', ''];
+  lines.push('| Date | Price | PE | PB | PS/PCF | Market Cap |');
+  lines.push('|------|-------|----|----|--------|------------|');
+  for (let i = 0; i < Math.min(dates.length, 20); i += 1) {
+    const pe = (series.pe_ttm as unknown[] | undefined)?.[i] ?? (series.pe_ratios as unknown[] | undefined)?.[i];
+    const psOrPcf = (series.ps_ttm as unknown[] | undefined)?.[i] ?? (series.pcf as unknown[] | undefined)?.[i];
+    const marketCap = (series.market_cap as unknown[] | undefined)?.[i] ?? (series.market_caps as unknown[] | undefined)?.[i];
+    lines.push(`| ${dates[i] ?? '—'} | ${fmtCny((series.prices as unknown[] | undefined)?.[i])} | ${pe ?? '—'} | ${(series.pb as unknown[] | undefined)?.[i] ?? '—'} | ${psOrPcf ?? '—'} | ${fmtNum(marketCap)} |`);
+  }
+  if (dates.length > 20) lines.push(`... and ${dates.length - 20} more rows`);
+  return lines.join('\n');
+}
+
 export function formatNews(data: unknown): string {
   const items = Array.isArray(data) ? data : [];
   if (items.length === 0) return 'No news articles found.';
@@ -287,14 +423,24 @@ export const FINANCIAL_FORMATTERS: Record<string, (data: unknown, args?: Rec) =>
   get_all_financial_statements: formatAllFinancials,
   get_key_ratios: formatKeyRatios,
   get_historical_key_ratios: formatHistoricalKeyRatios,
+  get_china_stock_price: formatChinaStockPrice,
+  get_china_company_profile: formatChinaCompanyProfile,
+  get_china_financial_statements: formatChinaFinancialStatements,
+  get_china_financial_metrics: formatChinaFinancialMetrics,
+  get_china_dividends: formatChinaDividends,
+  get_china_valuation_history: formatChinaValuationHistory,
   get_analyst_estimates: formatAnalystEstimates,
   get_earnings: formatEarnings,
   get_financial_segments: formatFinancialSegments,
 };
 
 export const MARKET_DATA_FORMATTERS: Record<string, (data: unknown, args?: Rec) => string> = {
+  get_stock_price: formatStockPrice,
   get_stock_price_snapshot: formatStockPrice,
   get_stock_prices: formatStockPrices,
+  get_china_stock_price: formatChinaStockPrice,
+  get_china_stock_prices: formatChinaStockPrices,
+  get_china_valuation_history: formatChinaValuationHistory,
   get_crypto_price_snapshot: formatCryptoPrice,
   get_crypto_prices: formatStockPrices,
   get_company_news: formatNews,
