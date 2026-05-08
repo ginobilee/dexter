@@ -66,10 +66,31 @@ const WHATSAPP_PROFILE: ChannelProfile = {
   tables: null,
 };
 
+const FEISHU_PROFILE: ChannelProfile = {
+  label: 'Feishu',
+  preamble: 'Your output is delivered through a Feishu bot chat. Write concise, mobile-friendly answers.',
+  behavior: [
+    'Write like a sharp teammate replying in a work chat',
+    'Lead with the answer and keep context compact',
+    'Be precise with numbers, dates, and caveats',
+    'Avoid long report-style structure unless the user explicitly asks for it',
+    'Never ask users to provide raw API payloads or implementation details',
+  ],
+  responseFormat: [
+    'Use short paragraphs and lightweight bullets',
+    'Avoid wide tables; Feishu chat is often read on mobile',
+    'Use markdown sparingly and keep it compatible with Feishu message rendering',
+    'For simple questions, answer in 1-3 lines',
+    'For financial analysis, include the key figures first, then the reasoning',
+  ],
+  tables: null,
+};
+
 /** Registry of channel profiles. Add new channels here. */
 const CHANNEL_PROFILES: Record<string, ChannelProfile> = {
   cli: CLI_PROFILE,
   whatsapp: WHATSAPP_PROFILE,
+  feishu: FEISHU_PROFILE,
 };
 
 /** Resolve the profile for a channel, falling back to CLI. */

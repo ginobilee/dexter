@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+import 'dotenv/config';
 import { existsSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import util from 'node:util';
@@ -135,4 +136,3 @@ async function run(): Promise<void> {
 }
 
 void run();
-

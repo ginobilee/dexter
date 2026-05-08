@@ -46,13 +46,14 @@ export function enqueueForSession(
   model: string,
   text: string,
   priority: QueuePriority = 'next',
+  source = `gateway:${sessionKey}`,
 ): void {
   const session = getSession(sessionKey, model);
   session.queue.enqueue({
     text,
     priority,
     enqueuedAt: Date.now(),
-    source: `whatsapp:${sessionKey}`,
+    source,
   });
 }
 

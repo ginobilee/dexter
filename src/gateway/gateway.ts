@@ -1,8 +1,9 @@
 import { createChannelManager } from './channels/manager.js';
+import { createFeishuPlugin } from './channels/feishu/plugin.js';
+import type { FeishuInboundMessage } from './channels/feishu/index.js';
 import { createWhatsAppPlugin } from './channels/whatsapp/plugin.js';
 import {
   assertOutboundAllowed,
-  sendComposing,
   sendMessageWhatsApp,
   type WhatsAppInboundMessage,
 } from './channels/whatsapp/index.js';
@@ -36,31 +37,85 @@ export type GatewayService = {
   snapshot: () => Record<string, { accountId: string; running: boolean; connected?: boolean }>;
 };
 
+type GatewayInboundMessage = {
+  id?: string;
+  channel: 'whatsapp' | 'feishu';
+  accountId: string;
+  chatId: string;
+  chatType: 'direct' | 'group';
+  from: string;
+  senderId: string;
+  senderName?: string;
+  body: string;
+  timestamp?: number;
+  mentionedBot?: boolean;
+  mentionedJids?: string[];
+  selfJid?: string | null;
+  selfLid?: string | null;
+  selfE164?: string | null;
+  groupSubject?: string;
+  groupParticipants?: string[];
+  replyToJid?: string;
+  sendComposing: () => Promise<void>;
+  reply: (text: string) => Promise<void>;
+};
+
 function elide(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
   return text.slice(0, maxLen - 3) + '...';
 }
 
-async function handleInbound(cfg: GatewayConfig, inbound: WhatsAppInboundMessage): Promise<void> {
+function fromWhatsAppInbound(inbound: WhatsAppInboundMessage): GatewayInboundMessage {
+  return { ...inbound, channel: 'whatsapp' };
+}
+
+function fromFeishuInbound(inbound: FeishuInboundMessage): GatewayInboundMessage {
+  return { ...inbound, channel: 'feishu' };
+}
+
+function formatOutboundAnswer(channel: GatewayInboundMessage['channel'], answer: string): string {
+  if (channel === 'whatsapp') return cleanMarkdownForWhatsApp(answer).trim();
+  return answer.trim();
+}
+
+async function sendGatewayReply(inbound: GatewayInboundMessage, answer: string): Promise<void> {
+  const cleanedAnswer = formatOutboundAnswer(inbound.channel, answer);
+  if (!cleanedAnswer) return;
+
+  if (inbound.channel === 'whatsapp' && inbound.chatType === 'direct') {
+    await sendMessageWhatsApp({
+      to: inbound.replyToJid ?? inbound.from,
+      body: cleanedAnswer,
+      accountId: inbound.accountId,
+    });
+    return;
+  }
+
+  await inbound.reply(cleanedAnswer);
+}
+
+async function handleInbound(cfg: GatewayConfig, inbound: GatewayInboundMessage): Promise<void> {
   const bodyPreview = elide(inbound.body.replace(/\n/g, ' '), 50);
   const isGroup = inbound.chatType === 'group';
-  console.log(`Inbound message ${inbound.from} (${inbound.chatType}, ${inbound.body.length} chars): "${bodyPreview}"`);
-  debugLog(`[gateway] handleInbound from=${inbound.from} isGroup=${isGroup} body="${inbound.body.slice(0, 30)}..."`);
+  console.log(`Inbound ${inbound.channel} message ${inbound.from} (${inbound.chatType}, ${inbound.body.length} chars): "${bodyPreview}"`);
+  debugLog(`[gateway] handleInbound channel=${inbound.channel} from=${inbound.from} isGroup=${isGroup} body="${inbound.body.slice(0, 30)}..."`);
 
   // --- Group-specific: track member, check mention gating ---
   if (isGroup) {
     noteGroupMember(inbound.chatId, inbound.senderId, inbound.senderName);
 
-    const mentioned = isBotMentioned({
-      mentionedJids: inbound.mentionedJids,
-      selfJid: inbound.selfJid,
-      selfLid: inbound.selfLid,
-      selfE164: inbound.selfE164,
-      body: inbound.body,
-    });
+    const mentioned = inbound.channel === 'feishu'
+      ? inbound.mentionedBot === true
+      : isBotMentioned({
+          mentionedJids: inbound.mentionedJids,
+          selfJid: inbound.selfJid,
+          selfLid: inbound.selfLid,
+          selfE164: inbound.selfE164,
+          body: inbound.body,
+        });
     debugLog(`[gateway] group mention check: mentioned=${mentioned}`);
 
-    if (!mentioned) {
+    if (inbound.channel === 'whatsapp' && !mentioned) {
       // Buffer the message for future context but don't reply
       recordGroupMessage(inbound.chatId, {
         senderName: inbound.senderName ?? inbound.senderId,
@@ -77,7 +132,7 @@ async function handleInbound(cfg: GatewayConfig, inbound: WhatsAppInboundMessage
   const peerId = isGroup ? inbound.chatId : inbound.senderId;
   const route = resolveRoute({
     cfg,
-    channel: 'whatsapp',
+    channel: inbound.channel,
     accountId: inbound.accountId,
     peer: { kind: inbound.chatType, id: peerId },
   });
@@ -86,7 +141,7 @@ async function handleInbound(cfg: GatewayConfig, inbound: WhatsAppInboundMessage
   upsertSessionMeta({
     storePath,
     sessionKey: route.sessionKey,
-    channel: 'whatsapp',
+    channel: inbound.channel,
     to: inbound.from,
     accountId: route.accountId,
     agentId: route.agentId,
@@ -97,16 +152,8 @@ async function handleInbound(cfg: GatewayConfig, inbound: WhatsAppInboundMessage
   let typingTimer: ReturnType<typeof setInterval> | undefined;
 
   const startTypingLoop = async () => {
-    // For groups, use inbound.sendComposing directly (bypasses outbound strict checks)
-    if (isGroup) {
-      await inbound.sendComposing();
-      typingTimer = setInterval(() => { void inbound.sendComposing(); }, TYPING_INTERVAL_MS);
-    } else {
-      await sendComposing({ to: inbound.replyToJid, accountId: inbound.accountId });
-      typingTimer = setInterval(() => {
-        void sendComposing({ to: inbound.replyToJid, accountId: inbound.accountId });
-      }, TYPING_INTERVAL_MS);
-    }
+    await inbound.sendComposing();
+    typingTimer = setInterval(() => { void inbound.sendComposing(); }, TYPING_INTERVAL_MS);
   };
 
   const stopTypingLoop = () => {
@@ -117,16 +164,18 @@ async function handleInbound(cfg: GatewayConfig, inbound: WhatsAppInboundMessage
   };
 
   try {
-    // Defense-in-depth: verify outbound destination is allowed before any messaging
+    // Defense-in-depth: verify WhatsApp outbound destination before any messaging
     // For groups, use chatId (the group JID); for DMs, use replyToJid
-    const outboundTarget = isGroup ? inbound.chatId : inbound.replyToJid;
-    try {
-      assertOutboundAllowed({ to: outboundTarget, accountId: inbound.accountId });
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      debugLog(`[gateway] outbound BLOCKED: ${msg}`);
-      console.log(msg);
-      return;
+    if (inbound.channel === 'whatsapp') {
+      const outboundTarget = isGroup ? inbound.chatId : inbound.replyToJid ?? inbound.from;
+      try {
+        assertOutboundAllowed({ to: outboundTarget, accountId: inbound.accountId });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        debugLog(`[gateway] outbound BLOCKED: ${msg}`);
+        console.log(msg);
+        return;
+      }
     }
 
     await startTypingLoop();
@@ -163,7 +212,7 @@ async function handleInbound(cfg: GatewayConfig, inbound: WhatsAppInboundMessage
     // If agent is already running for this session, enqueue for mid-run injection
     if (isSessionRunning(route.sessionKey)) {
       debugLog(`[gateway] agent busy for session=${route.sessionKey}, enqueueing`);
-      enqueueForSession(route.sessionKey, model, query);
+      enqueueForSession(route.sessionKey, model, query, 'next', `${inbound.channel}:${route.sessionKey}`);
       return;
     }
 
@@ -174,7 +223,7 @@ async function handleInbound(cfg: GatewayConfig, inbound: WhatsAppInboundMessage
       query,
       model,
       modelProvider,
-      channel: 'whatsapp',
+      channel: inbound.channel,
       groupContext,
     });
     const durationMs = Date.now() - startedAt;
@@ -184,20 +233,8 @@ async function handleInbound(cfg: GatewayConfig, inbound: WhatsAppInboundMessage
     stopTypingLoop();
 
     if (answer.trim()) {
-      const cleanedAnswer = cleanMarkdownForWhatsApp(answer).trim();
-
-      if (isGroup) {
-        // For groups, use inbound.reply() directly (bypasses outbound strict E.164 checks)
-        debugLog(`[gateway] sending group reply to ${inbound.chatId}`);
-        await inbound.reply(cleanedAnswer);
-      } else {
-        debugLog(`[gateway] sending reply to ${inbound.replyToJid}`);
-        await sendMessageWhatsApp({
-          to: inbound.replyToJid,
-          body: cleanedAnswer,
-          accountId: inbound.accountId,
-        });
-      }
+      debugLog(`[gateway] sending ${inbound.channel} reply to ${isGroup ? inbound.chatId : inbound.from}`);
+      await sendGatewayReply(inbound, answer);
       console.log(`Sent reply (${answer.length} chars, ${durationMs}ms)`);
       debugLog(`[gateway] reply sent`);
     } else {
@@ -213,19 +250,30 @@ async function handleInbound(cfg: GatewayConfig, inbound: WhatsAppInboundMessage
 }
 
 export async function startGateway(params: { configPath?: string } = {}): Promise<GatewayService> {
-  const cfg = loadGatewayConfig(params.configPath);
-  const plugin = createWhatsAppPlugin({
+  const whatsappPlugin = createWhatsAppPlugin({
     loadConfig: () => loadGatewayConfig(params.configPath),
     onMessage: async (inbound) => {
       const current = loadGatewayConfig(params.configPath);
-      await handleInbound(current, inbound);
+      await handleInbound(current, fromWhatsAppInbound(inbound));
     },
   });
-  const manager = createChannelManager({
-    plugin,
+  const feishuPlugin = createFeishuPlugin({
+    loadConfig: () => loadGatewayConfig(params.configPath),
+    onMessage: async (inbound) => {
+      const current = loadGatewayConfig(params.configPath);
+      await handleInbound(current, fromFeishuInbound(inbound));
+    },
+  });
+  const whatsappManager = createChannelManager({
+    plugin: whatsappPlugin,
     loadConfig: () => loadGatewayConfig(params.configPath),
   });
-  await manager.startAll();
+  const feishuManager = createChannelManager({
+    plugin: feishuPlugin,
+    loadConfig: () => loadGatewayConfig(params.configPath),
+  });
+  await whatsappManager.startAll();
+  await feishuManager.startAll();
 
   ensureHeartbeatCronJob(params.configPath);
   const cron = startCronRunner({ configPath: params.configPath });
@@ -233,9 +281,18 @@ export async function startGateway(params: { configPath?: string } = {}): Promis
   return {
     stop: async () => {
       cron.stop();
-      await manager.stopAll();
+      await Promise.all([
+        whatsappManager.stopAll(),
+        feishuManager.stopAll(),
+      ]);
     },
-    snapshot: () => manager.getSnapshot(),
+    snapshot: () => ({
+      ...Object.fromEntries(
+        Object.entries(whatsappManager.getSnapshot()).map(([key, value]) => [`whatsapp:${key}`, value]),
+      ),
+      ...Object.fromEntries(
+        Object.entries(feishuManager.getSnapshot()).map(([key, value]) => [`feishu:${key}`, value]),
+      ),
+    }),
   };
 }
-

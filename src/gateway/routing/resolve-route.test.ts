@@ -6,7 +6,10 @@ describe('resolveRoute', () => {
     const route = resolveRoute({
       cfg: {
         gateway: { accountId: 'default', logLevel: 'info' },
-        channels: { whatsapp: { enabled: true, accounts: {}, allowFrom: [] } },
+        channels: {
+          whatsapp: { enabled: true, accounts: {}, allowFrom: [] },
+          feishu: { enabled: false, accounts: {}, allowFrom: [] },
+        },
         bindings: [],
       },
       channel: 'whatsapp',
@@ -22,7 +25,10 @@ describe('resolveRoute', () => {
     const route = resolveRoute({
       cfg: {
         gateway: { accountId: 'default', logLevel: 'info' },
-        channels: { whatsapp: { enabled: true, accounts: {}, allowFrom: [] } },
+        channels: {
+          whatsapp: { enabled: true, accounts: {}, allowFrom: [] },
+          feishu: { enabled: false, accounts: {}, allowFrom: [] },
+        },
         bindings: [
           {
             agentId: 'alpha',
@@ -41,5 +47,31 @@ describe('resolveRoute', () => {
     expect(route.agentId).toBe('alpha');
     expect(route.matchedBy).toBe('binding.peer');
   });
-});
 
+  test('builds Feishu session keys and matches Feishu bindings', () => {
+    const route = resolveRoute({
+      cfg: {
+        gateway: { accountId: 'default', logLevel: 'info' },
+        channels: {
+          whatsapp: { enabled: true, accounts: {}, allowFrom: [] },
+          feishu: { enabled: true, accounts: {}, allowFrom: [] },
+        },
+        bindings: [
+          {
+            agentId: 'feishu-agent',
+            match: {
+              channel: 'feishu',
+              peerKind: 'group',
+              peerId: 'oc_group',
+            },
+          },
+        ],
+      },
+      channel: 'feishu',
+      accountId: 'default',
+      peer: { kind: 'group', id: 'oc_group' },
+    });
+    expect(route.agentId).toBe('feishu-agent');
+    expect(route.sessionKey).toBe('agent:feishu-agent:feishu:default:group:oc_group');
+  });
+});

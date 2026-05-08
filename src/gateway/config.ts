@@ -26,6 +26,21 @@ const WhatsAppAccountSchema = z.object({
   sendReadReceipts: z.boolean().optional().default(true),
 });
 
+const FeishuDmPolicySchema = z.enum(['allowlist', 'open', 'disabled']);
+const FeishuGroupPolicySchema = z.enum(['open', 'allowlist', 'disabled']);
+const FeishuAccountSchema = z.object({
+  name: z.string().optional(),
+  enabled: z.boolean().optional().default(true),
+  appId: z.string().optional(),
+  appSecret: z.string().optional(),
+  domain: z.string().optional().default('feishu'),
+  allowFrom: z.array(z.string()).optional().default([]),
+  dmPolicy: FeishuDmPolicySchema.optional(),
+  groupPolicy: FeishuGroupPolicySchema.optional(),
+  groupAllowFrom: z.array(z.string()).optional().default([]),
+  requireMention: z.boolean().optional().default(true),
+});
+
 const HeartbeatConfigSchema = z
   .object({
     enabled: z.boolean().optional().default(false),
@@ -61,6 +76,13 @@ const GatewayConfigSchema = z.object({
         .object({
           enabled: z.boolean().optional(),
           accounts: z.record(z.string(), WhatsAppAccountSchema).optional(),
+          allowFrom: z.array(z.string()).optional(),
+        })
+        .optional(),
+      feishu: z
+        .object({
+          enabled: z.boolean().optional(),
+          accounts: z.record(z.string(), FeishuAccountSchema).optional(),
           allowFrom: z.array(z.string()).optional(),
         })
         .optional(),
@@ -109,6 +131,11 @@ export type GatewayConfig = {
       accounts: Record<string, z.infer<typeof WhatsAppAccountSchema>>;
       allowFrom: string[];
     };
+    feishu: {
+      enabled: boolean;
+      accounts: Record<string, z.infer<typeof FeishuAccountSchema>>;
+      allowFrom: string[];
+    };
   };
   bindings: Array<{
     agentId: string;
@@ -120,6 +147,7 @@ export type GatewayConfig = {
     };
   }>;
 };
+
 export type WhatsAppAccountConfig = {
   accountId: string;
   name?: string;
@@ -132,6 +160,20 @@ export type WhatsAppAccountConfig = {
   sendReadReceipts: boolean;
 };
 
+export type FeishuAccountConfig = {
+  accountId: string;
+  name?: string;
+  enabled: boolean;
+  appId: string;
+  appSecret: string;
+  domain: string;
+  allowFrom: string[];
+  dmPolicy: 'allowlist' | 'open' | 'disabled';
+  groupPolicy: 'open' | 'allowlist' | 'disabled';
+  groupAllowFrom: string[];
+  requireMention: boolean;
+};
+
 export function getGatewayConfigPath(overridePath?: string): string {
   return overridePath ?? process.env.DEXTER_GATEWAY_CONFIG ?? DEFAULT_GATEWAY_PATH;
 }
@@ -141,7 +183,10 @@ export function loadGatewayConfig(overridePath?: string): GatewayConfig {
   if (!existsSync(path)) {
     return {
       gateway: { accountId: 'default', logLevel: 'info' },
-      channels: { whatsapp: { enabled: true, accounts: {}, allowFrom: [] } },
+      channels: {
+        whatsapp: { enabled: true, accounts: {}, allowFrom: [] },
+        feishu: { enabled: false, accounts: {}, allowFrom: [] },
+      },
       bindings: [],
     };
   }
@@ -171,6 +216,11 @@ export function loadGatewayConfig(overridePath?: string): GatewayConfig {
         accounts: parsed.channels?.whatsapp?.accounts ?? {},
         allowFrom: parsed.channels?.whatsapp?.allowFrom ?? [],
       },
+      feishu: {
+        enabled: parsed.channels?.feishu?.enabled ?? false,
+        accounts: parsed.channels?.feishu?.accounts ?? {},
+        allowFrom: parsed.channels?.feishu?.allowFrom ?? [],
+      },
     },
     bindings: parsed.bindings ?? [],
   };
@@ -189,6 +239,13 @@ export function listWhatsAppAccountIds(cfg: GatewayConfig): string[] {
   const accounts = cfg.channels.whatsapp.accounts ?? {};
   const ids = Object.keys(accounts);
   return ids.length > 0 ? ids : [cfg.gateway.accountId];
+}
+
+export function listFeishuAccountIds(cfg: GatewayConfig): string[] {
+  const accounts = cfg.channels.feishu.accounts ?? {};
+  const ids = Object.keys(accounts);
+  if (ids.length > 0) return ids;
+  return cfg.channels.feishu.enabled ? [cfg.gateway.accountId] : [];
 }
 
 export function resolveWhatsAppAccount(
@@ -219,3 +276,25 @@ export function resolveWhatsAppAccount(
   };
 }
 
+export function resolveFeishuAccount(
+  cfg: GatewayConfig,
+  accountId: string,
+): FeishuAccountConfig {
+  const account = cfg.channels.feishu.accounts?.[accountId] ?? {};
+  const rawAllowFrom = account.allowFrom?.length
+    ? account.allowFrom
+    : cfg.channels.feishu.allowFrom ?? [];
+  return {
+    accountId,
+    enabled: account.enabled ?? true,
+    name: account.name,
+    appId: account.appId ?? process.env.FEISHU_APP_ID ?? '',
+    appSecret: account.appSecret ?? process.env.FEISHU_APP_SECRET ?? '',
+    domain: account.domain ?? 'feishu',
+    allowFrom: Array.from(new Set(rawAllowFrom.map((entry) => entry.trim()).filter(Boolean))),
+    dmPolicy: account.dmPolicy ?? 'allowlist',
+    groupPolicy: account.groupPolicy ?? 'allowlist',
+    groupAllowFrom: Array.from(new Set((account.groupAllowFrom ?? []).map((entry) => entry.trim()).filter(Boolean))),
+    requireMention: account.requireMention ?? true,
+  };
+}
