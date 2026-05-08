@@ -20,6 +20,7 @@ Intelligent meta-tool for retrieving company financial data. Takes a natural lan
 - Company facts (sector, industry, market cap, number of employees, listing date, exchange, location, weighted average shares, website)
 - Company financials (income statements, balance sheets, cash flow statements)
 - Financial metrics and key ratios (P/E ratio, market cap, EPS, dividend yield, enterprise value, ROE, ROA, margins)
+- A-share and Hong Kong company profiles, financial statements, TTM metrics, dividends, and valuation history
 - Historical metrics and trend analysis across multiple periods
 - Analyst estimates and price targets
 - Financial segment breakdowns (revenue, margins, etc. by product / geography)
@@ -41,7 +42,7 @@ Intelligent meta-tool for retrieving company financial data. Takes a natural lan
 
 - Call ONCE with the complete natural language query - the tool handles complexity internally
 - For comparisons like "compare AAPL vs MSFT revenue", pass the full query as-is
-- Handles ticker resolution automatically (Apple -> AAPL, Microsoft -> MSFT)
+- Handles ticker resolution automatically (Apple -> AAPL, Microsoft -> MSFT, 贵州茅台/茅台 -> 600519.SH, 平安银行 -> 000001.SZ, 腾讯/Tencent -> HK00700)
 - Handles date inference (e.g., "last quarter", "past 5 years", "YTD")
 - Returns structured JSON data with source URLs for verification
 `.trim();
@@ -54,6 +55,14 @@ function formatSubToolName(name: string): string {
 // Import all finance tools directly (avoid circular deps with index.ts)
 import { getIncomeStatements, getBalanceSheets, getCashFlowStatements, getAllFinancialStatements } from './fundamentals.js';
 import { getKeyRatios, getHistoricalKeyRatios } from './key-ratios.js';
+import { getChinaStockPrice } from './china-stock.js';
+import {
+  getChinaCompanyProfile,
+  getChinaDividends,
+  getChinaFinancialMetrics,
+  getChinaFinancialStatements,
+  getChinaValuationHistory,
+} from './china-financials.js';
 import { getAnalystEstimates } from './estimates.js';
 import { getFinancialSegments } from './segments.js';
 import { getEarnings } from './earnings.js';
@@ -70,6 +79,12 @@ const FINANCE_TOOLS: StructuredToolInterface[] = [
   // Key Ratios, Snapshots & Estimates
   getKeyRatios,
   getHistoricalKeyRatios,
+  getChinaStockPrice,
+  getChinaCompanyProfile,
+  getChinaFinancialStatements,
+  getChinaFinancialMetrics,
+  getChinaDividends,
+  getChinaValuationHistory,
   getAnalystEstimates,
   // Other Data
   getFinancialSegments,
@@ -77,6 +92,19 @@ const FINANCE_TOOLS: StructuredToolInterface[] = [
 
 // Create a map for quick tool lookup by name
 const FINANCE_TOOL_MAP = new Map(FINANCE_TOOLS.map(t => [t.name, t]));
+
+const SLOW_FINANCE_TOOL_TIMEOUT_MS = 30_000;
+const SLOW_FINANCE_TOOLS = new Set([
+  'get_china_company_profile',
+  'get_china_financial_statements',
+  'get_china_financial_metrics',
+  'get_china_dividends',
+  'get_china_valuation_history',
+]);
+
+function getSubToolTimeoutMs(toolName: string): number {
+  return SLOW_FINANCE_TOOLS.has(toolName) ? SLOW_FINANCE_TOOL_TIMEOUT_MS : SUB_TOOL_TIMEOUT_MS;
+}
 
 // Build the router system prompt - simplified since LLM sees tool schemas
 function buildRouterPrompt(): string {
@@ -90,6 +118,10 @@ Given a user's natural language query about financial data, call the appropriate
 1. **Ticker Resolution**: Convert company names to ticker symbols:
    - Apple → AAPL, Tesla → TSLA, Microsoft → MSFT, Amazon → AMZN
    - Google/Alphabet → GOOGL, Meta/Facebook → META, Nvidia → NVDA
+   - A-shares: 贵州茅台/茅台 → 600519.SH, 平安银行 → 000001.SZ
+   - Hong Kong stocks: 腾讯/Tencent → HK00700, Alibaba HK → HK09988
+   - Preserve explicit A-share tickers such as 600519, SH600519, 600519.SH, 000001.SZ
+   - Preserve explicit HK tickers such as HK00700, 00700, 0700.HK
 
 2. **Date Inference**: Use schema-supported filters for date ranges:
    - "last year" → report_period_gte 1 year ago
@@ -98,8 +130,14 @@ Given a user's natural language query about financial data, call the appropriate
    - "YTD" → report_period_gte Jan 1 of current year
 
 3. **Tool Selection**:
-   - For latest financial metrics snapshot (P/E, margins, ROE, EPS, growth rates) → get_financial_metrics_snapshot
-   - For historical P/E ratio, historical market cap, valuation metrics over time → get_key_ratios
+   - For latest US financial metrics snapshot (P/E, margins, ROE, EPS, growth rates) → get_key_ratios
+   - For A-share latest price, market cap, P/E or P/B → get_china_stock_price
+   - For A/H company profile, business description, industry, main products → get_china_company_profile
+   - For A/H income statement, balance sheet, cash flow, TTM financial statements → get_china_financial_statements
+   - For A/H ROE, debt ratio, cash-flow quality, revenue/profit/EPS CAGR → get_china_financial_metrics
+   - For A/H dividend history → get_china_dividends
+   - For A/H historical PE/PB/PS/market-cap valuation trends → get_china_valuation_history
+   - For historical US P/E ratio, historical market cap, valuation metrics over time → get_historical_key_ratios
    - For revenue, earnings, profitability → get_income_statements
    - For latest earnings release snapshot, EPS/revenue beat-miss, earnings surprises → get_earnings
    - For debt, assets, equity → get_balance_sheets
@@ -134,6 +172,7 @@ export function createGetFinancials(model: string): DynamicStructuredTool {
     description: `Intelligent meta-tool for retrieving company financial data. Takes a natural language query and automatically routes to appropriate financial data tools. Use for:
 - Company financials (income statements, balance sheets, cash flow)
 - Financial metrics and key ratios (P/E ratio, market cap, EPS, dividend yield, ROE, margins)
+- A-share and Hong Kong financial statements, TTM metrics, dividends, profiles, and valuation history
 - Historical metrics and trend analysis
 - Analyst estimates and price targets
 - Earnings data and financial segments`,
@@ -166,7 +205,7 @@ export function createGetFinancials(model: string): DynamicStructuredTool {
             if (!tool) {
               throw new Error(`Tool '${tc.name}' not found`);
             }
-            const rawResult = await withTimeout(tool.invoke(tc.args), SUB_TOOL_TIMEOUT_MS, tc.name);
+            const rawResult = await withTimeout(tool.invoke(tc.args), getSubToolTimeoutMs(tc.name), tc.name);
             const result = typeof rawResult === 'string' ? rawResult : JSON.stringify(rawResult);
             const parsed = JSON.parse(result);
             return {

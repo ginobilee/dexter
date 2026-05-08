@@ -4,6 +4,8 @@ export { getKeyRatios, getHistoricalKeyRatios } from './key-ratios.js';
 export { getAnalystEstimates } from './estimates.js';
 export { getFinancialSegments } from './segments.js';
 export { getStockPrice, getStockPrices, getStockTickers, STOCK_PRICE_DESCRIPTION } from './stock-price.js';
+export { getChinaStockPrice, getChinaStockPrices } from './china-stock.js';
+export { getChinaCompanyProfile, getChinaDividends, getChinaFinancialMetrics, getChinaFinancialStatements, getChinaValuationHistory } from './china-financials.js';
 export { getCryptoPriceSnapshot, getCryptoPrices, getCryptoTickers } from './crypto.js';
 export { getInsiderTrades } from './insider_trades.js';
 export { getEarnings } from './earnings.js';
@@ -11,4 +13,3 @@ export { createGetFinancials } from './get-financials.js';
 export { createGetMarketData } from './get-market-data.js';
 export { createReadFilings } from './read-filings.js';
 export { createScreenStocks } from './screen-stocks.js';
-
