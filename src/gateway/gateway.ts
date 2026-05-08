@@ -28,6 +28,7 @@ import { dexterPath } from '../utils/paths.js';
 import { getSetting } from '../utils/config.js';
 
 const LOG_PATH = dexterPath('gateway-debug.log');
+const FEISHU_ACK_MESSAGE = '分析中...';
 function debugLog(msg: string) {
   appendFileSync(LOG_PATH, `${new Date().toISOString()} ${msg}\n`);
 }
@@ -92,6 +93,17 @@ async function sendGatewayReply(inbound: GatewayInboundMessage, answer: string):
   }
 
   await inbound.reply(cleanedAnswer);
+}
+
+async function sendProcessingAck(inbound: GatewayInboundMessage): Promise<void> {
+  if (inbound.channel !== 'feishu') return;
+  try {
+    await inbound.reply(FEISHU_ACK_MESSAGE);
+    debugLog('[gateway] sent feishu processing ack');
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    debugLog(`[gateway] failed to send feishu processing ack: ${msg}`);
+  }
 }
 
 async function handleInbound(cfg: GatewayConfig, inbound: GatewayInboundMessage): Promise<void> {
@@ -179,6 +191,7 @@ async function handleInbound(cfg: GatewayConfig, inbound: GatewayInboundMessage)
     }
 
     await startTypingLoop();
+    await sendProcessingAck(inbound);
 
     // --- Build query: for groups, include buffered history context ---
     let query = inbound.body;
