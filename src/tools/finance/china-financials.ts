@@ -31,7 +31,7 @@ function wrapWorkerData(result: Awaited<ReturnType<typeof invokeChinaFinanceWork
 export const getChinaCompanyProfile = new DynamicStructuredTool({
   name: 'get_china_company_profile',
   description:
-    'Retrieves company profile and business description for China A-share or Hong Kong listed companies using the web-gemini-hedge AkShare bridge.',
+    'Retrieves company profile and business description for China A-share or Hong Kong listed companies using the AkShare-backed worker.',
   schema: z.object({
     ticker: ChinaTickerSchema,
   }),
@@ -74,7 +74,7 @@ export const getChinaFinancialMetrics = new DynamicStructuredTool({
 export const getChinaDividends = new DynamicStructuredTool({
   name: 'get_china_dividends',
   description:
-    'Retrieves dividend history for China A-share or Hong Kong listed companies using AkShare-backed web-gemini-hedge helpers.',
+    'Retrieves dividend history for China A-share or Hong Kong listed companies using the AkShare-backed worker.',
   schema: z.object({
     ticker: ChinaTickerSchema,
   }),

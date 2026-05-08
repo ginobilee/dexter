@@ -284,6 +284,14 @@ export function formatChinaDividends(data: unknown): string {
 export function formatChinaValuationHistory(data: unknown): string {
   const d = unwrapChinaWorkerData(data);
   const payload = (d && typeof d === 'object') ? d as Rec : {};
+  if (payload.snapshot && typeof payload.snapshot === 'object') {
+    const snapshot = payload.snapshot as Rec;
+    const lines = ['A/H Valuation Snapshot', ''];
+    lines.push('| Date | PE TTM | PB | PS TTM | PCF TTM |');
+    lines.push('|------|--------|----|--------|---------|');
+    lines.push(`| ${payload.snapshot_date ?? '—'} | ${snapshot['市盈率-TTM'] ?? '—'} | ${snapshot['市净率-MRQ'] ?? '—'} | ${snapshot['市销率-TTM'] ?? '—'} | ${snapshot['市现率-TTM'] ?? '—'} |`);
+    return lines.join('\n');
+  }
   const series = (payload.data && typeof payload.data === 'object') ? payload.data as Rec : payload;
   const dates = Array.isArray(series.dates) ? series.dates : [];
   if (dates.length === 0) return 'No A/H valuation history available.';

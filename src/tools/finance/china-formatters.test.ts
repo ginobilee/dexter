@@ -86,4 +86,23 @@ describe('China finance formatters', () => {
     expect(output).toContain('A/H Valuation History');
     expect(output).toContain('| 2026-01-05 | ¥11.50 | 8.1 | 0.7 | 1.2 | 1.0B |');
   });
+
+  test('formats HK valuation snapshots when history is unavailable', () => {
+    const output = formatChinaValuationHistory({
+      source: 'fixture',
+      data: {
+        ticker: 'HK00700',
+        snapshot_date: '2026-05-07',
+        snapshot: {
+          '市盈率-TTM': 17.5,
+          '市净率-MRQ': 3.4,
+          '市销率-TTM': 5.2,
+          '市现率-TTM': 13,
+        },
+      },
+    });
+
+    expect(output).toContain('A/H Valuation Snapshot');
+    expect(output).toContain('| 2026-05-07 | 17.5 | 3.4 | 5.2 | 13 |');
+  });
 });

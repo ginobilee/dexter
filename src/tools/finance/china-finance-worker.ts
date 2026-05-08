@@ -1,7 +1,5 @@
 import { spawn } from 'child_process';
 import { existsSync } from 'fs';
-import { homedir } from 'os';
-import { resolve } from 'path';
 import { fileURLToPath } from 'url';
 
 export type GreaterChinaMarket = 'SH' | 'SZ' | 'BJ' | 'HK';
@@ -50,10 +48,6 @@ const A_SHARE_RE = /^(?:SH|SZ|BJ)?\d{6}$|^\d{6}\.(?:SH|SZ|SS|BJ)$/i;
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_CONDA_ENV = 'invest-agent';
 
-function expandHome(path: string): string {
-  return path.startsWith('~/') ? resolve(homedir(), path.slice(2)) : path;
-}
-
 function startsWithAny(value: string, prefixes: readonly string[]): boolean {
   return prefixes.some((prefix) => value.startsWith(prefix));
 }
@@ -101,10 +95,6 @@ export function normalizeGreaterChinaTicker(input: string): GreaterChinaTicker {
 
 export function getChinaFinanceWorkerPath(): string {
   return fileURLToPath(new URL('../../../scripts/china_finance_worker.py', import.meta.url));
-}
-
-export function getWebGeminiHedgePath(): string {
-  return expandHome(process.env.WEB_GEMINI_HEDGE_PATH || '~/projects/personal/web-gemini-hedge');
 }
 
 export function parseChinaFinanceWorkerOutput(stdout: string): ChinaFinanceWorkerResult {
@@ -178,10 +168,7 @@ export async function invokeChinaFinanceWorker<T = unknown>(
 
   const result = await new Promise<ChinaFinanceWorkerResult<T>>((resolveResult) => {
     const child = spawn(python.command, [...python.argsPrefix, workerPath, payload], {
-      env: {
-        ...process.env,
-        WEB_GEMINI_HEDGE_PATH: getWebGeminiHedgePath(),
-      },
+      env: { ...process.env },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
 
