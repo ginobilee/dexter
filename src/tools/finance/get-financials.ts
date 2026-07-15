@@ -22,9 +22,8 @@ Intelligent meta-tool for retrieving company financial data. Takes a natural lan
 - Financial metrics and key ratios (P/E ratio, market cap, EPS, dividend yield, enterprise value, ROE, ROA, margins)
 - A-share and Hong Kong company profiles, financial statements, TTM metrics, dividends, and valuation history
 - Historical metrics and trend analysis across multiple periods
-- Analyst estimates and price targets
 - Financial segment breakdowns (revenue, margins, etc. by product / geography)
-- Earnings data (EPS/revenue beat-miss, earnings surprises)
+- Earnings data (EPS/revenue beat-miss, earnings surprises, latest earnings feed)
 - Multi-company comparisons (pass the full query, it handles routing internally)
 
 ## When NOT to Use
@@ -63,7 +62,6 @@ import {
   getChinaFinancialStatements,
   getChinaValuationHistory,
 } from './china-financials.js';
-import { getAnalystEstimates } from './estimates.js';
 import { getFinancialSegments } from './segments.js';
 import { getEarnings } from './earnings.js';
 
@@ -76,16 +74,16 @@ const FINANCE_TOOLS: StructuredToolInterface[] = [
   getAllFinancialStatements,
   // Earnings
   getEarnings,
-  // Key Ratios, Snapshots & Estimates
+  // Key Ratios & Snapshots
   getKeyRatios,
   getHistoricalKeyRatios,
+  // China A/H shares
   getChinaStockPrice,
   getChinaCompanyProfile,
   getChinaFinancialStatements,
   getChinaFinancialMetrics,
   getChinaDividends,
   getChinaValuationHistory,
-  getAnalystEstimates,
   // Other Data
   getFinancialSegments,
 ];
@@ -139,7 +137,8 @@ Given a user's natural language query about financial data, call the appropriate
    - For A/H historical PE/PB/PS/market-cap valuation trends → get_china_valuation_history
    - For historical US P/E ratio, historical market cap, valuation metrics over time → get_historical_key_ratios
    - For revenue, earnings, profitability → get_income_statements
-   - For latest earnings release snapshot, EPS/revenue beat-miss, earnings surprises → get_earnings
+   - For latest earnings release snapshot, EPS/revenue beat-miss, earnings surprises, or latest earnings feed → get_earnings
+   - For "latest earnings", "recent earnings", or "earnings feed" across the market, call get_earnings without a ticker
    - For debt, assets, equity → get_balance_sheets
    - For cash flow, free cash flow → get_cash_flow_statements
    - For comprehensive analysis → get_all_financial_statements
@@ -174,8 +173,7 @@ export function createGetFinancials(model: string): DynamicStructuredTool {
 - Financial metrics and key ratios (P/E ratio, market cap, EPS, dividend yield, ROE, margins)
 - A-share and Hong Kong financial statements, TTM metrics, dividends, profiles, and valuation history
 - Historical metrics and trend analysis
-- Analyst estimates and price targets
-- Earnings data and financial segments`,
+- Earnings data, latest earnings feed, and financial segments`,
     schema: GetFinancialsInputSchema,
     func: async (input, _runManager, config?: RunnableConfig) => {
       const onProgress = config?.metadata?.onProgress as ((msg: string) => void) | undefined;
